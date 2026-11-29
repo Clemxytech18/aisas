@@ -20,6 +20,23 @@ Web visitors arrive on the branded landing page with feature showcases, an inter
 
 Visitors can open a clearly labeled, device-local demo with sample businesses and `.example` email addresses. Demo scouting and campaigns never search or send. Sign in for an empty, private workspace backed by Supabase. Demo data is not uploaded into an account.
 
+## Disconnecting email accounts
+
+Each email under **Email accounts → Connected accounts** has a **Disconnect** button. The confirmation dialog names the account and explains that its active/scheduled campaigns will pause, future sending/syncing will stop, and saved campaign/conversation history will remain. **Cancel** makes no changes. Confirming disconnects that mailbox only; messages already handed to a provider may still finish. Disconnected rows offer **Reconnect**, and sending-account pickers/counts include connected accounts only. Reconnecting does not automatically restart campaigns. Nylas grant deletion can reset provider sync state and message IDs, so review existing threads/sequences before resuming them after reconnecting.
+
+The authenticated `mailbox-actions` endpoint validates the user and the explicit confirmation before starting an owner-scoped SQL operation. The database removes usable credentials and pauses affected campaigns atomically, retaining a private pending revocation so provider failures can be retried with **Retry disconnect**. Shared Nylas grants are revoked only when the last local connection is removed. Advisory locks and an atomic OAuth attachment RPC protect reconnects from pending/revoked grants; stale disconnect completion cannot disable a replacement connection. Account deletion also handles pending disconnects. Mailbox metadata is retained so campaign and inbox history keeps its references. Clients cannot change status, read grants, or call service-only disconnect RPCs directly.
+
+Apply `20261129213947_mailbox_disconnection.sql`, deploy the updated `aisas-api` callback and new `mailbox-actions` endpoint with relative dependencies, then publish the frontend. Existing Nylas configuration is reused. No mailbox is disconnected by migration/deployment; a user must confirm it in the UI.
+
+`tests/mailbox-disconnect.test.ts` covers confirmation, owner binding, server-owned grant selection, shared connections, provider failures/timeouts, retrying an already-removed grant and failed finalization. `tests/mailbox-disconnect-rls.sql` is a rollback-only database test of ownership, pausing/history preservation, retry idempotency, shared grants, reconnect guards and pending-disconnect account cleanup. Local SQL validation uses isolated PostgreSQL with the baseline AISAS schema and Supabase auth-role stubs; hosted migration/RLS regression checks must run after rollout approval. Browser QA uses fictional demo accounts only.
+
+Optional isolated SQL check (no production access or application dependency changes):
+
+```sh
+npm install --prefix /tmp/aisas-db-qa @electric-sql/pglite@0.6.1
+PGLITE_MODULE=/tmp/aisas-db-qa/node_modules/@electric-sql/pglite/dist/index.js node scripts/check-mailbox-disconnect-sql.mjs
+```
+
 ## Campaign responses and inbox
 
 Open **Campaigns → Responses & inbox**, or **View responses** on a campaign card. The inbox shows responder names, email addresses, companies, response text, timestamps, unread conversations, and contacts awaiting an answer. Search contacts or message previews, switch campaigns, and open each conversation to read its message history. Earlier messages can be loaded separately.

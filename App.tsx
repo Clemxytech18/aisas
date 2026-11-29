@@ -79,6 +79,7 @@ import { EmailVerificationControl } from "./src/components/EmailVerificationCont
 import { emailProblem } from "./src/email-verification";
 import {CampaignAnalytics} from "./src/components/CampaignAnalytics";
 import { CampaignInbox } from "./src/components/CampaignInbox";
+import { ConnectedMailboxes } from "./src/components/ConnectedMailboxes";
 import { AuditsPanel, AuditSearch } from "./src/components/Audits";
 import { draftAuditMessages, type AuditList, type AuditedLead } from "./src/audits";
 import {CampaignDailyLimit} from "./src/components/CampaignDailyLimit";
@@ -527,7 +528,7 @@ export default function App(): React.ReactElement {
       list_id: workspace.lists.find(l=>l.kind!=="audit")?.id || "",
       list_source: "audience",
       profile_id: workspace.profiles[0]?.id || "",
-      mailbox_id: workspace.mailboxes[0]?.id || "",
+      mailbox_id: workspace.mailboxes.find(m=>m.status==="connected")?.id || "",
       status: "draft",
       start_at: "",
       daily_send_limit: DEFAULT_DAILY_SEND_LIMIT,
@@ -711,6 +712,13 @@ export default function App(): React.ReactElement {
     }
     const { url } = await api("connect-mailbox", { provider });
     await Linking.openURL(url);
+  }
+  async function mailboxConnectionChanged(id:string,disconnected:boolean) {
+    if(disconnected){
+      setWorkspace(w=>({...w,mailboxes:w.mailboxes.map(m=>m.id===id?{...m,status:"disconnected"}:m),campaigns:w.campaigns.map(c=>c.mailbox_id===id&&["running","scheduled"].includes(c.status)?{...c,status:"paused"}:c)}));
+      setCampaign(c=>c?.mailbox_id===id?{...c,mailbox_id:"",approved:false}:c);
+    }
+    if(!demo)setWorkspace(await loadWorkspace());
   }
   async function verifyLeadEmail(lead: Lead) {
     if (verificationInFlight.current.has(lead.id)) return;
@@ -1250,7 +1258,7 @@ export default function App(): React.ReactElement {
                             },
                             {
                               label: "Connected mailboxes",
-                              value: workspace.mailboxes.length,
+                              value: workspace.mailboxes.filter(m=>m.status==="connected").length,
                               icon: Mail,
                               sub: "Your channels for conversation",
                             },
@@ -1452,7 +1460,7 @@ export default function App(): React.ReactElement {
                         </View>
                       </>
                     )}
-                    {page === "Upwork Scouting" && <UpworkScouting key={session?.user.id||"demo"} t={t} demo={demo} profiles={workspace.profiles} mailboxes={workspace.mailboxes} onSignIn={()=>openAuth("signin")} onEmailAccounts={()=>go("Email accounts")} />}
+                    {page === "Upwork Scouting" && <UpworkScouting key={session?.user.id||"demo"} t={t} demo={demo} profiles={workspace.profiles} mailboxes={workspace.mailboxes.filter(m=>m.status==="connected")} onSignIn={()=>openAuth("signin")} onEmailAccounts={()=>go("Email accounts")} />}
                     {page === "Ideal Prospects" && <>
                       <IdealProspectsPanel profiles={workspace.profiles} demo={demo} t={t} onLaunch={launchIdeal} onWorkspaceChanged={async()=>setWorkspace(await loadWorkspace())} onSignIn={()=>openAuth("signin")} />
                       <ScoutingRuns runs={scoutRuns.filter(r=>r.goal==="ideal")} activeId={activeScoutId} t={t} onPause={r=>{void pauseScout(r)}} onResume={r=>{void resumeScout(r)}} onOpen={id=>{setSelectedList(id);void loadWorkspace().then(setWorkspace).catch(e=>setError(e.message));go("Audience lists")}} />
@@ -2040,28 +2048,7 @@ export default function App(): React.ReactElement {
                             </View>
                           ))}
                         </View>
-                        <View style={[s.card, { marginTop: 24 }]}>
-                          <T style={s.sectionTitle}>Connected accounts</T>
-                          {workspace.mailboxes.map((m) => (
-                            <View
-                              key={m.id}
-                              style={[s.between, { paddingVertical: 20 }]}
-                            >
-                              <View style={s.row}>
-                                <Mail size={18} color={t.accent} />
-                                <T>{m.email}</T>
-                              </View>
-                              <Badge>{m.status}</Badge>
-                            </View>
-                          ))}
-                          {!workspace.mailboxes.length && (
-                            <Empty
-                              title="Your first inbox belongs here"
-                              body="Connect an account above. Each user connects their own mailbox. Custom-domain IMAP/SMTP settings are entered securely with Nylas, never stored on your device."
-                              t={t}
-                            />
-                          )}
-                        </View>
+                        <ConnectedMailboxes key={session?.user.id||"demo"} t={t} demo={demo} mailboxes={workspace.mailboxes} campaigns={workspace.campaigns} onChanged={mailboxConnectionChanged} onReconnect={provider=>void run("Connecting account",()=>connectMailbox(provider))}/>
                       </>
                     )}
                     {page === "Settings" && (
@@ -2427,7 +2414,7 @@ export default function App(): React.ReactElement {
                         {campaign.list_source==="audited"&&<T style={[s.muted,{fontSize:14,lineHeight:22,marginBottom:18}]}>Audited campaigns use each lead’s Firstname, business name, CRO performance, Social Performance, Issues and Best Offer. Complete an audit under Audits to make a list available here.</T>}
                         {choices(
                           "Sending email account",
-                          workspace.mailboxes.map((m) => ({
+                          workspace.mailboxes.filter(m=>m.status==="connected").map((m) => ({
                             id: m.id,
                             name: m.email,
                           })),

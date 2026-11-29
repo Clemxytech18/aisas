@@ -1,0 +1,58 @@
+-- Rollback-only fixtures. Never calls Nylas or sends mail.
+begin;
+select set_config('qa.owner',gen_random_uuid()::text,true),set_config('qa.other',gen_random_uuid()::text,true),set_config('qa.box',gen_random_uuid()::text,true),set_config('qa.shared',gen_random_uuid()::text,true),set_config('qa.otherbox',gen_random_uuid()::text,true),set_config('qa.job','',true);
+insert into auth.users(id,email) values(current_setting('qa.owner')::uuid,'disconnect-'||current_setting('qa.owner')||'@fixture.example'),(current_setting('qa.other')::uuid,'disconnect-'||current_setting('qa.other')||'@fixture.example');
+set local role service_role;
+select set_config('request.jwt.claims','{"role":"service_role"}',true);
+insert into public.mailboxes(id,owner_id,email,provider) values(current_setting('qa.box')::uuid,current_setting('qa.owner')::uuid,'sender@fixture.example','imap'),(current_setting('qa.shared')::uuid,current_setting('qa.owner')::uuid,'shared@fixture.example','imap'),(current_setting('qa.otherbox')::uuid,current_setting('qa.other')::uuid,'shared@fixture.example','imap');
+select public.aisas_set_grant(current_setting('qa.box')::uuid,'owned-'||current_setting('qa.owner')),public.aisas_set_grant(current_setting('qa.shared')::uuid,'shared-'||current_setting('qa.owner')),public.aisas_set_grant(current_setting('qa.otherbox')::uuid,'shared-'||current_setting('qa.owner'));
+insert into public.campaigns(owner_id,name,mailbox_id,status) values(current_setting('qa.owner')::uuid,'disconnect running',current_setting('qa.box')::uuid,'running'),(current_setting('qa.owner')::uuid,'disconnect scheduled',current_setting('qa.box')::uuid,'scheduled'),(current_setting('qa.owner')::uuid,'disconnect draft',current_setting('qa.box')::uuid,'draft'),(current_setting('qa.other')::uuid,'other running',current_setting('qa.otherbox')::uuid,'running');
+do $$declare job jsonb;again jsonb;box uuid;begin
+ begin perform public.aisas_begin_mailbox_disconnect(current_setting('qa.other')::uuid,current_setting('qa.box')::uuid);raise exception 'Cross-owner disconnect allowed';exception when insufficient_privilege then null;end;
+ job:=public.aisas_begin_mailbox_disconnect(current_setting('qa.owner')::uuid,current_setting('qa.box')::uuid);
+ perform set_config('qa.job',job->>'id',true);
+ if not(job->>'revoke_provider')::boolean or (job->>'paused_campaigns')::integer<>2 then raise exception 'Exclusive revocation or pause count incorrect';end if;
+ if public.aisas_get_grant(current_setting('qa.box')::uuid) is not null then raise exception 'Disconnected credentials still available';end if;
+ if (select status from public.mailboxes where id=current_setting('qa.box')::uuid)<>'disconnecting' then raise exception 'Pending state not saved';end if;
+ if (select count(*) from public.campaigns where mailbox_id=current_setting('qa.box')::uuid and status='paused')<>2 or (select count(*) from public.campaigns where mailbox_id=current_setting('qa.box')::uuid)<>3 then raise exception 'Campaign history was removed or not paused';end if;
+ if not exists(select 1 from public.campaigns where mailbox_id=current_setting('qa.otherbox')::uuid and status='running') then raise exception 'Another account was paused';end if;
+ again:=public.aisas_begin_mailbox_disconnect(current_setting('qa.owner')::uuid,current_setting('qa.box')::uuid);
+ if again->>'id'<>job->>'id' then raise exception 'Retry lost the pending provider revocation';end if;
+ begin perform public.aisas_finish_mailbox_disconnect(current_setting('qa.other')::uuid,(job->>'id')::uuid);raise exception 'Cross-owner completion allowed';exception when insufficient_privilege then null;end;
+ begin
+  perform public.aisas_connect_mailbox(current_setting('qa.owner')::uuid,'sender@fixture.example','imap','new-grant');raise exception 'Reconnected during pending disconnect';
+ exception when raise_exception then if sqlerrm='Reconnected during pending disconnect' then raise;end if;end;
+ begin update public.campaigns set status='running' where mailbox_id=current_setting('qa.box')::uuid;raise exception 'Disconnected campaign launched';exception when raise_exception then if sqlerrm='Disconnected campaign launched' then raise;end if;end;
+ perform public.aisas_finish_mailbox_disconnect(current_setting('qa.owner')::uuid,(job->>'id')::uuid);
+ if (select status from public.mailboxes where id=current_setting('qa.box')::uuid)<>'disconnected' then raise exception 'Disconnect not completed';end if;
+ if not(public.aisas_begin_mailbox_disconnect(current_setting('qa.owner')::uuid,current_setting('qa.box')::uuid)->>'disconnected')::boolean then raise exception 'Completed retry not idempotent';end if;
+ box:=public.aisas_connect_mailbox(current_setting('qa.owner')::uuid,'SENDER@fixture.example','imap','replacement-'||current_setting('qa.owner'));
+ if box<>current_setting('qa.box')::uuid or (select status from public.mailboxes where id=box)<>'connected' then raise exception 'Reconnect did not preserve mailbox history';end if;
+ perform public.aisas_finish_mailbox_disconnect(current_setting('qa.owner')::uuid,(job->>'id')::uuid);
+ if (select status from public.mailboxes where id=box)<>'connected' then raise exception 'Stale completion disconnected replacement';end if;
+ begin perform public.aisas_set_grant(box,'owned-'||current_setting('qa.owner'));raise exception 'Revoked grant reused';exception when raise_exception then if sqlerrm='Revoked grant reused' then raise;end if;end;
+ job:=public.aisas_begin_mailbox_disconnect(current_setting('qa.owner')::uuid,current_setting('qa.shared')::uuid);
+ if (job->>'revoke_provider')::boolean then raise exception 'Shared provider access revoked';end if;
+ if public.aisas_get_grant(current_setting('qa.otherbox')::uuid) is null then raise exception 'Shared owner lost access';end if;
+ perform public.aisas_finish_mailbox_disconnect(current_setting('qa.owner')::uuid,(job->>'id')::uuid);
+ job:=public.aisas_begin_mailbox_disconnect(current_setting('qa.other')::uuid,current_setting('qa.otherbox')::uuid);
+ if not(job->>'revoke_provider')::boolean then raise exception 'Last connection did not revoke provider';end if;
+ begin perform public.aisas_connect_mailbox(current_setting('qa.owner')::uuid,'shared@fixture.example','imap','shared-'||current_setting('qa.owner'));raise exception 'Grant being revoked reattached';exception when raise_exception then if sqlerrm='Grant being revoked reattached' then raise;end if;end;
+ perform public.aisas_finish_mailbox_disconnect(current_setting('qa.other')::uuid,(job->>'id')::uuid);
+ job:=public.aisas_begin_mailbox_disconnect(current_setting('qa.owner')::uuid,current_setting('qa.box')::uuid);
+ if not('replacement-'||current_setting('qa.owner')=any(public.aisas_prepare_account_deletion(current_setting('qa.owner')::uuid))) then raise exception 'Account deletion missed pending disconnect';end if;
+ insert into aisas_private.email_events(id,event) values('disconnect-event-'||current_setting('qa.owner'),jsonb_build_object('grant_id','replacement-'||current_setting('qa.owner')));
+ perform public.aisas_purge_account_events(current_setting('qa.owner')::uuid);
+ if exists(select 1 from aisas_private.email_events where id='disconnect-event-'||current_setting('qa.owner')) then raise exception 'Pending disconnect events were not purged';end if;
+end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims',jsonb_build_object('sub',current_setting('qa.owner'),'role','authenticated')::text,true);
+do $$begin
+ if has_table_privilege('authenticated','public.mailboxes','UPDATE') or has_schema_privilege('authenticated','aisas_private','USAGE') then raise exception 'Client can access privileged connection data';end if;
+ if has_function_privilege('authenticated','public.aisas_begin_mailbox_disconnect(uuid,uuid)','EXECUTE') or has_function_privilege('anon','public.aisas_connect_mailbox(uuid,text,text,text)','EXECUTE') then raise exception 'Service operation exposed';end if;
+ if exists(select 1 from public.mailboxes where id=current_setting('qa.otherbox')::uuid) then raise exception 'Other mailbox exposed';end if;
+end $$;
+reset role;
+select 'Disconnect ownership, campaign pause/history, retries, shared grants and reconnect isolation passed' as result;
+rollback;

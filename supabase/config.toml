@@ -1,4 +1,7 @@
 project_id = "beslhrcwojbxbqcvsnhy"
+[functions.mailbox-actions]
+# Session tokens are validated with auth.getUser before mailbox or provider access.
+verify_jwt = false
 [functions.aisas-api]
 verify_jwt = false # Auth is checked inside the handler; OAuth callbacks and cron use separate credentials.
 

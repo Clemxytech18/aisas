@@ -109,24 +109,11 @@ Deno.serve(async (req) => {
       });
       if (!token.grant_id || !token.email)
         throw new Error("Email provider did not return a usable mailbox.");
-      const box = must(
-        await db
-          .from("mailboxes")
-          .upsert(
-            {
-              owner_id: owner,
-              email: token.email,
-              provider: token.provider || "imap",
-              status: "connected",
-            },
-            { onConflict: "owner_id,email" },
-          )
-          .select("id")
-          .single(),
-      ).data!;
       must(
-        await db.rpc("aisas_set_grant", {
-          p_mailbox: box.id,
+        await db.rpc("aisas_connect_mailbox", {
+          p_owner: owner,
+          p_email: token.email,
+          p_provider: token.provider || "imap",
           p_grant: token.grant_id,
         }),
       );
