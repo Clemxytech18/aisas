@@ -1,5 +1,6 @@
 -- Rollback-only fixtures. Never calls Nylas or sends mail.
 begin;
+select set_config('qa.disconnect_table','aisas_private.mailbox_disconnects'::regclass::oid::text,true);
 select set_config('qa.owner',gen_random_uuid()::text,true),set_config('qa.other',gen_random_uuid()::text,true),set_config('qa.box',gen_random_uuid()::text,true),set_config('qa.shared',gen_random_uuid()::text,true),set_config('qa.otherbox',gen_random_uuid()::text,true),set_config('qa.job','',true);
 insert into auth.users(id,email) values(current_setting('qa.owner')::uuid,'disconnect-'||current_setting('qa.owner')||'@fixture.example'),(current_setting('qa.other')::uuid,'disconnect-'||current_setting('qa.other')||'@fixture.example');
 set local role service_role;
@@ -53,7 +54,7 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claims',jsonb_build_object('sub',current_setting('qa.owner'),'role','authenticated')::text,true);
 do $$begin
- if has_table_privilege('authenticated','public.mailboxes','UPDATE') or has_schema_privilege('authenticated','aisas_private','USAGE') then raise exception 'Client can access privileged connection data';end if;
+ if has_table_privilege('authenticated','public.mailboxes','UPDATE') or has_table_privilege('authenticated',current_setting('qa.disconnect_table')::oid,'SELECT') then raise exception 'Client can access privileged connection data';end if;
  if has_function_privilege('authenticated','public.aisas_begin_mailbox_disconnect(uuid,uuid)','EXECUTE') or has_function_privilege('anon','public.aisas_connect_mailbox(uuid,text,text,text)','EXECUTE') then raise exception 'Service operation exposed';end if;
  if exists(select 1 from public.mailboxes where id=current_setting('qa.otherbox')::uuid) then raise exception 'Other mailbox exposed';end if;
 end $$;

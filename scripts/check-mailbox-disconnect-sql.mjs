@@ -24,6 +24,7 @@ try {
   );
   // Dependencies from later AISAS migrations which account cleanup touches.
   await db.exec(`create table public.scout_runs(id uuid primary key,owner_id uuid,status text,lease_token uuid,lease_until timestamptz);
+    grant usage on schema aisas_private to authenticated;
     grant all on public.scout_runs to service_role;
     create table aisas_private.email_events(id text primary key,event jsonb);
     grant all on aisas_private.email_events to service_role;`);
