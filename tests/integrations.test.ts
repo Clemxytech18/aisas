@@ -12,9 +12,10 @@ const connect = (provider: string) =>
       provider,
     }),
   );
-test("custom domain connection requires personal SMTP configuration and generic IMAP", () => {
+test("custom domain connection selects the enabled IMAP connector and requires personal SMTP configuration", () => {
   const url = connect("imap");
-  assert.equal(url.searchParams.get("provider"), "generic");
+  // Nylas returns 31004 integration_not_found for `generic` on this application.
+  assert.equal(url.searchParams.get("provider"), "imap");
   assert.equal(url.searchParams.get("options"), "smtp_required");
   assert.equal(url.searchParams.get("access_type"), "online");
   assert.equal(url.searchParams.get("state"), "test-state");

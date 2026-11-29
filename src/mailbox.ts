@@ -10,7 +10,8 @@ export function mailboxConnectUrl(config: {
     google: "google",
     microsoft: "microsoft",
     yahoo: "yahoo",
-    imap: "generic",
+    // Hosted auth selects the enabled connector; `generic` is not a connector.
+    imap: "imap",
   };
   if (!Object.hasOwn(providers, config.provider))
     throw new Error("Choose a supported email provider.");
