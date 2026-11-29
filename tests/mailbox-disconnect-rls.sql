@@ -8,6 +8,8 @@ insert into public.mailboxes(id,owner_id,email,provider) values(current_setting(
 select public.aisas_set_grant(current_setting('qa.box')::uuid,'owned-'||current_setting('qa.owner')),public.aisas_set_grant(current_setting('qa.shared')::uuid,'shared-'||current_setting('qa.owner')),public.aisas_set_grant(current_setting('qa.otherbox')::uuid,'shared-'||current_setting('qa.owner'));
 insert into public.campaigns(owner_id,name,mailbox_id,status) values(current_setting('qa.owner')::uuid,'disconnect running',current_setting('qa.box')::uuid,'running'),(current_setting('qa.owner')::uuid,'disconnect scheduled',current_setting('qa.box')::uuid,'scheduled'),(current_setting('qa.owner')::uuid,'disconnect draft',current_setting('qa.box')::uuid,'draft'),(current_setting('qa.other')::uuid,'other running',current_setting('qa.otherbox')::uuid,'running');
 do $$declare job jsonb;again jsonb;box uuid;begin
+ box:=public.aisas_connect_mailbox(current_setting('qa.owner')::uuid,'Fresh@fixture.example','google','fresh-'||current_setting('qa.owner'));
+ if public.aisas_get_grant(box)<>'fresh-'||current_setting('qa.owner') or (select email from public.mailboxes where id=box)<>'fresh@fixture.example' then raise exception 'First mailbox connection did not attach atomically';end if;
  begin perform public.aisas_begin_mailbox_disconnect(current_setting('qa.other')::uuid,current_setting('qa.box')::uuid);raise exception 'Cross-owner disconnect allowed';exception when insufficient_privilege then null;end;
  job:=public.aisas_begin_mailbox_disconnect(current_setting('qa.owner')::uuid,current_setting('qa.box')::uuid);
  perform set_config('qa.job',job->>'id',true);
@@ -31,6 +33,8 @@ do $$declare job jsonb;again jsonb;box uuid;begin
  perform public.aisas_finish_mailbox_disconnect(current_setting('qa.owner')::uuid,(job->>'id')::uuid);
  if (select status from public.mailboxes where id=box)<>'connected' then raise exception 'Stale completion disconnected replacement';end if;
  begin perform public.aisas_set_grant(box,'owned-'||current_setting('qa.owner'));raise exception 'Revoked grant reused';exception when raise_exception then if sqlerrm='Revoked grant reused' then raise;end if;end;
+ begin perform public.aisas_connect_mailbox(current_setting('qa.owner')::uuid,'another@fixture.example','imap','owned-'||current_setting('qa.owner'));raise exception 'Revoked grant attached to new metadata';exception when raise_exception then if sqlerrm='Revoked grant attached to new metadata' then raise;end if;end;
+ if exists(select 1 from public.mailboxes where owner_id=current_setting('qa.owner')::uuid and email='another@fixture.example') then raise exception 'Failed callback left a connected metadata row';end if;
  job:=public.aisas_begin_mailbox_disconnect(current_setting('qa.owner')::uuid,current_setting('qa.shared')::uuid);
  if (job->>'revoke_provider')::boolean then raise exception 'Shared provider access revoked';end if;
  if public.aisas_get_grant(current_setting('qa.otherbox')::uuid) is null then raise exception 'Shared owner lost access';end if;
