@@ -112,6 +112,8 @@ export function AuditDialog({
   children,
   onClose,
   wide = false,
+  closeLabel = "Close Audits dialog",
+  solid = false,
 }: any) {
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -130,7 +132,7 @@ export function AuditDialog({
             maxWidth: wide ? 1000 : 700,
             maxHeight: "94%",
             alignSelf: "center",
-            backgroundColor: t.panel,
+            backgroundColor: solid ? t.bg : t.panel,
             borderRadius: 18,
             borderWidth: 1,
             borderColor: t.border,
@@ -159,7 +161,7 @@ export function AuditDialog({
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close Audits dialog"
+              accessibilityLabel={closeLabel}
               onPress={onClose}
               style={{ padding: 9 }}
             >
