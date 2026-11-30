@@ -622,8 +622,8 @@ export function AuditsPanel({
             { padding: 14, backgroundColor: t.soft, borderRadius: 10 },
           ]}
         >
-          Demo workspace · Lists and audit results are samples. Sign in for live
-          AI discovery and audits.
+          Demo workspace · Lists and audit results are samples. Sign in to audit
+          your own lists.
         </Text>
       )}
       {banner}
@@ -732,7 +732,7 @@ export function AuditsPanel({
               <Text style={[muted, { textAlign: "center", maxWidth: 550 }]}>
                 {tab === "audited"
                   ? "Complete a list’s audit to use its findings and Best Offers in a campaign."
-                  : "Upload a CSV or Excel file, add leads manually, or discover businesses with AI. Review and save your leads before auditing."}
+                  : "Upload a CSV or Excel file or add leads manually. Review and save your leads before auditing."}
               </Text>
               <Button t={t} onPress={newList}>
                 Create a new list
@@ -922,19 +922,12 @@ export function AuditsPanel({
           {banner}
           {wizard === "choice" && (
             <>
-              <Text style={text}>How would you like to build this list?</Text>
+              <Text style={text}>Create your list from your own leads.</Text>
               <Button t={t} onPress={() => setWizard("upload")}>
                 Upload Lead
               </Button>
               <Text style={muted}>
                 Add leads manually or import a CSV or Excel file.
-              </Text>
-              <Button t={t} secondary onPress={() => void chooseGenerate()}>
-                Generate with AI
-              </Button>
-              <Text style={muted}>
-                Find businesses by niche and location, using Boolean or Google
-                Maps discovery.
               </Text>
             </>
           )}
@@ -1361,7 +1354,7 @@ export function AuditSearch({
         My audit leads
       </Text>
       <Text style={{ color: t.muted, fontSize: 15, lineHeight: 24 }}>
-        Search your uploaded, manually added and AI-generated audit leads. These
+        Search your saved audit leads. These
         contacts and their audit findings are private to your account.
       </Text>
       <Field
