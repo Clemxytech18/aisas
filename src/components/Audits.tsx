@@ -237,7 +237,7 @@ export function AuditsPanel({
     const timer = setInterval(() => {
       void refresh();
       if (activeDetail.current) void open(activeDetail.current, true);
-    }, 10000);
+    }, 15000);
     return () => clearInterval(timer);
   }, [demo]);
   function newList() {
