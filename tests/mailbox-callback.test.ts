@@ -202,3 +202,54 @@ test("mailbox error copy distinguishes administrator action from expired links a
     mailboxConnectionError(null),
   );
 });
+
+test("production states exchange with the production app while pre-switch callbacks keep their original app", async () => {
+  for (const production of [true, false]) {
+    const f = fixture();
+    const settings = (key: string) =>
+      key === "NYLAS_PRODUCTION_API_KEY"
+        ? "new-private-key"
+        : key === "NYLAS_PRODUCTION_CLIENT_ID"
+          ? "new-client"
+          : config(key);
+    const response = await handleMailboxCallback(
+      callback(
+        `code=private-code&state=${production ? "production:" : ""}one-use-state`,
+      ),
+      f.db,
+      settings,
+      async (_url, init) => {
+        const body = JSON.parse(init!.body as string);
+        assert.equal(body.client_id, production ? "new-client" : "client-id");
+        assert.equal(
+          body.client_secret,
+          production ? "new-private-key" : "private-api-key",
+        );
+        return Response.json({ grant_id: "grant", email: "user@example.com" });
+      },
+      f.report,
+    );
+    assert.equal(
+      destination(response).searchParams.get("mailbox_connected"),
+      "1",
+    );
+  }
+});
+
+test("a production callback cannot fall back to Sandbox when production configuration is missing", async () => {
+  const f = fixture();
+  const response = await handleMailboxCallback(
+    callback("code=private-code&state=production:state"),
+    f.db,
+    config,
+    async () => {
+      assert.fail("must not exchange against the wrong application");
+    },
+    f.report,
+  );
+  assert.equal(
+    destination(response).searchParams.get("mailbox_error"),
+    "connection_failed",
+  );
+  assert.equal(f.calls.length, 1);
+});

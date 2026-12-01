@@ -6,6 +6,9 @@ export const CONFIG_KEYS = [
   "NYLAS_API_KEY",
   "NYLAS_CLIENT_ID",
   "NYLAS_CLIENT_SECRET",
+  "NYLAS_PRODUCTION_API_KEY",
+  "NYLAS_PRODUCTION_CLIENT_ID",
+  "NYLAS_PRODUCTION_WEBHOOK_SECRET",
   "CRON_SECRET",
   "APP_ORIGIN",
   "NYLAS_REDIRECT_URI",
@@ -35,11 +38,14 @@ export class RuntimeConfig {
     await this.loading;
   }
   get(key: string): string {
-    const value = this.environment(key) || this.cached[key];
+    const value = this.optional(key);
     if (!value)
       throw new Error(
         `Integration not configured: ${key}. Ask your workspace administrator to complete setup.`,
       );
     return value;
+  }
+  optional(key: string): string | undefined {
+    return this.environment(key) || this.cached[key];
   }
 }

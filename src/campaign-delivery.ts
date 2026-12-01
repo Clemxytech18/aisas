@@ -1,4 +1,5 @@
 import { emailBodyHtml } from "./email-signature.ts";
+import { grantApiKey, type NylasKeySource } from "./nylas-server.ts";
 export { escapeEmailHtml } from "./email-signature.ts";
 import { renderMessage, validateMessages } from "./domain.ts";
 export type DeliveryDb = {
@@ -65,7 +66,7 @@ async function checked<T extends { data: any; error: any }>(
 }
 export async function dispatchCampaignBatch(
   db: DeliveryDb,
-  key: string,
+  key: NylasKeySource,
   options: {
     campaignId?: string;
     limit?: number;
@@ -124,8 +125,9 @@ export async function dispatchCampaignBatch(
           )
         ).data;
         if (!grant) throw new Error("mailbox");
+        const apiKey = await grantApiKey(key, grant);
         const headers = {
-          Authorization: `Bearer ${key}`,
+          Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         };
         if (recipient.thread_id) {
@@ -204,7 +206,7 @@ export async function dispatchCampaignBatch(
             const detail = await response.json();
             const type = String(detail.error?.type || "");
             const message = String(detail.error?.message || "")
-              .replaceAll(key, "[redacted]")
+              .replaceAll(apiKey, "[redacted]")
               .replace(/(?:nyk_|sk-proj-)[A-Za-z0-9_-]+/g, "[redacted]")
               .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
               .slice(0, 300);
@@ -302,6 +304,15 @@ export async function verifyNylasSignature(
   );
   return crypto.subtle.verify("HMAC", key, bytes, new Uint8Array(raw));
 }
+export async function verifyNylasWebhook(
+  raw: Uint8Array,
+  signature: string,
+  secrets: string[],
+) {
+  for (const secret of secrets)
+    if (await verifyNylasSignature(raw, signature, secret)) return true;
+  return false;
+}
 export type EmailEvent = {
   id: string;
   kind: "opened" | "replied" | "bounced" | "sent" | "failed";
@@ -358,7 +369,7 @@ export function normalizeNylasEvent(
   const timestamp = rawTime > 0 ? rawTime * 1000 : receivedAt;
   const at = new Date(
     Number.isFinite(timestamp) &&
-      Math.abs(timestamp - receivedAt) < 366 * 86400000
+    Math.abs(timestamp - receivedAt) < 366 * 86400000
       ? timestamp
       : receivedAt,
   ).toISOString();

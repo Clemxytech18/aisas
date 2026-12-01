@@ -7,6 +7,7 @@ import {
   type InboxMessage,
 } from "./campaign-inbox.ts";
 import { emailBodyHtml } from "./email-signature.ts";
+import { grantApiKey, type NylasKeySource } from "./nylas-server.ts";
 import {
   NYLAS_BASE,
   sendFailure,
@@ -42,12 +43,13 @@ async function mailboxGrant(db: DeliveryDb, c: Conversation) {
 }
 export async function syncInboxConversation(
   db: DeliveryDb,
-  key: string,
+  key: NylasKeySource,
   c: Conversation,
   fetcher: typeof fetch = fetch,
 ) {
   try {
     const { box, grant } = await mailboxGrant(db, c);
+    const apiKey = await grantApiKey(key, grant);
     const first = await inboxChecked(
       db
         .from("campaign_messages")
@@ -71,7 +73,7 @@ export async function syncInboxConversation(
       const r = await fetcher(
         `${NYLAS_BASE}/v3/grants/${encodeURIComponent(grant)}/messages?${query}`,
         {
-          headers: { Authorization: `Bearer ${key}` },
+          headers: { Authorization: `Bearer ${apiKey}` },
           signal: AbortSignal.timeout(20000),
         },
       );
@@ -148,7 +150,7 @@ export async function syncInboxConversation(
 }
 export async function syncInboxBatch(
   db: DeliveryDb,
-  key: string,
+  key: NylasKeySource,
   owner?: string,
   campaign?: string,
   fetcher: typeof fetch = fetch,
@@ -184,7 +186,7 @@ export async function syncInboxBatch(
 export async function captureInboxEvent(
   db: DeliveryDb,
   payload: any,
-  key: string,
+  key: NylasKeySource,
   fetcher: typeof fetch = fetch,
 ) {
   if (!["message.created", "thread.replied"].includes(payload?.type)) return;
@@ -206,7 +208,7 @@ export async function captureInboxEvent(
 }
 export async function sendInboxReply(
   db: DeliveryDb,
-  key: string,
+  key: NylasKeySource,
   owner: string,
   c: Conversation,
   input: { request_id: string; message_id: string; body: string },
@@ -225,6 +227,7 @@ export async function sendInboxReply(
       .single(),
   );
   const { box, grant } = await mailboxGrant(db, c);
+  const apiKey = await grantApiKey(key, grant);
   const campaign = await inboxChecked(
     db
       .from("campaigns")
@@ -257,7 +260,7 @@ export async function sendInboxReply(
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${key}`,
+          Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
           "Idempotency-Key": input.request_id,
         },

@@ -1,3 +1,4 @@
+import { nylasAuthConfig } from "../../../src/nylas-server.ts";
 /** Server-only Hosted Auth callback. Never expose codes or provider responses. */
 type CallbackDatabase = {
   rpc: (
@@ -39,15 +40,18 @@ export async function handleMailboxCallback(
     if (denied) return redirect("connection_failed");
 
     stage = "token_exchange";
+    const auth = nylasAuthConfig(config, state.startsWith("production:"));
+    if (state.startsWith("production:") && !auth.production)
+      throw new Error("Production configuration missing");
     const response = await fetcher(
       "https://api.us.nylas.com/v3/connect/token",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          client_id: config("NYLAS_CLIENT_ID"),
+          client_id: auth.clientId,
           // Nylas v3 uses the application API key as client_secret.
-          client_secret: config("NYLAS_API_KEY"),
+          client_secret: auth.key,
           redirect_uri: config("NYLAS_REDIRECT_URI"),
           grant_type: "authorization_code",
           code: url.searchParams.get("code"),

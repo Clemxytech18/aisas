@@ -1,4 +1,5 @@
 // Server only. The caller supplies the owner ID from a validated session.
+import { grantApiKey, type NylasKeySource } from "./nylas-server.ts";
 export type MailboxDisconnectDb = {
   rpc: (
     name: string,
@@ -22,7 +23,7 @@ export async function disconnectOwnMailbox(
   db: MailboxDisconnectDb,
   owner: string,
   body: unknown,
-  key: string,
+  key: NylasKeySource,
   fetcher: typeof fetch = fetch,
 ) {
   const mailbox = disconnectRequest(body);
@@ -39,11 +40,12 @@ export async function disconnectOwnMailbox(
     return { disconnected: true, mailbox_id: mailbox, paused_campaigns: 0 };
   try {
     if (job.revoke_provider && job.grant_id) {
+      const apiKey = await grantApiKey(key, job.grant_id, true);
       const response = await fetcher(
         `https://api.us.nylas.com/v3/grants/${encodeURIComponent(job.grant_id)}`,
         {
           method: "DELETE",
-          headers: { Authorization: `Bearer ${key}` },
+          headers: { Authorization: `Bearer ${apiKey}` },
           signal: AbortSignal.timeout(20000),
         },
       );
