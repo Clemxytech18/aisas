@@ -16,6 +16,7 @@ import {
 } from "../../../src/ideal-profile.ts";
 import { mailboxConnectUrl } from "../../../src/mailbox.ts";
 import { RuntimeConfig } from "./runtime-config.ts";
+import { handleMailboxCallback } from "./mailbox-callback.ts";
 const runtimeConfig = new RuntimeConfig((key) => Deno.env.get(key));
 const env = (key: string) => runtimeConfig.get(key);
 const admin = () =>
@@ -73,53 +74,9 @@ Deno.serve(async (req) => {
         );
       return result.data || {};
     });
-    if (
-      req.method === "GET" &&
-      (url.searchParams.has("error") || url.searchParams.has("error_type"))
-    ) {
-      const state = url.searchParams.get("state");
-      if (state) await db.rpc("aisas_consume_oauth", { p_state: state });
-      const redirect = new URL(env("APP_ORIGIN"));
-      redirect.searchParams.set("mailbox_error", "connection_failed");
-      return Response.redirect(redirect.href, 303);
-    }
-    if (req.method === "GET" && url.searchParams.has("code")) {
-      const state = url.searchParams.get("state") || "";
-      const { data: owner, error } = await db.rpc("aisas_consume_oauth", {
-        p_state: state,
-      });
-      if (error || !owner)
-        return json(
-          {
-            error:
-              "This connection link expired. Start again from Email accounts.",
-          },
-          400,
-        );
-      const token = await provider(`${nylasBase}/v3/connect/token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_id: env("NYLAS_CLIENT_ID"),
-          client_secret: env("NYLAS_CLIENT_SECRET"),
-          redirect_uri: env("NYLAS_REDIRECT_URI"),
-          grant_type: "authorization_code",
-          code: url.searchParams.get("code"),
-        }),
-      });
-      if (!token.grant_id || !token.email)
-        throw new Error("Email provider did not return a usable mailbox.");
-      must(
-        await db.rpc("aisas_connect_mailbox", {
-          p_owner: owner,
-          p_email: token.email,
-          p_provider: token.provider || "imap",
-          p_grant: token.grant_id,
-        }),
-      );
-      const redirect = new URL(env("APP_ORIGIN"));
-      redirect.searchParams.set("mailbox_connected", "1");
-      return Response.redirect(redirect.href, 303);
+    if (req.method === "GET") {
+      const callback = await handleMailboxCallback(url, db, env);
+      if (callback) return callback;
     }
     if (req.method !== "POST")
       return json({ error: "Method not allowed" }, 405);
