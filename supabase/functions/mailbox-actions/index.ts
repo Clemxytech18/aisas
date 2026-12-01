@@ -1,3 +1,4 @@
+import { nylasCredentials } from "../../../src/nylas-server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { RuntimeConfig } from "../aisas-api/runtime-config.ts";
 import {
@@ -55,7 +56,7 @@ Deno.serve(async (req) => {
         db,
         user.id,
         body,
-        config.get("NYLAS_API_KEY"),
+        nylasCredentials((key) => config.optional(key)),
       ),
     );
   } catch (e) {

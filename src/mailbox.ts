@@ -1,4 +1,12 @@
 /** Mailbox authorization is separate from AISAS account signup/sign-in. */
+export function mailboxConnectionError(code: string | null): string {
+  if (code === "provider_forbidden")
+    return "The email connection service rejected this connection. Ask your AISAS administrator to check Nylas account limits and integration permissions, then start a new connection.";
+  if (code === "connection_expired")
+    return "This connection link expired or was already used. Start a new connection from Email accounts.";
+  return "Mailbox setup was not completed. Check your email provider settings and start a new connection. If this keeps happening, contact your AISAS administrator.";
+}
+
 export function mailboxConnectUrl(config: {
   baseUrl: string;
   clientId: string;

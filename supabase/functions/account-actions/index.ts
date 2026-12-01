@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
+import { nylasCredentials, grantApiKey } from "../../../src/nylas-server.ts";
 import {
   deleteOwnAccount,
   validateDeletionRequest,
@@ -103,8 +104,11 @@ Deno.serve(async (req) => {
         }
       },
       revokeGrant: async (grant) => {
-        const key = Deno.env.get("NYLAS_API_KEY") || config.NYLAS_API_KEY;
-        if (!key) throw new Error("Email integration unavailable");
+        const key = await grantApiKey(
+          nylasCredentials((name) => Deno.env.get(name) || config[name]),
+          grant,
+          true,
+        );
         const r = await fetch(
           `https://api.us.nylas.com/v3/grants/${encodeURIComponent(grant)}`,
           {

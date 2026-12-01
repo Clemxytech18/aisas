@@ -23,6 +23,7 @@ import {
 } from "../../../src/upwork-research.ts";
 import { emailBodyHtml } from "../../../src/email-signature.ts";
 import { sendFailure, NYLAS_BASE } from "../../../src/campaign-delivery.ts";
+import { nylasCredentials, grantApiKey } from "../../../src/nylas-server.ts";
 const origin = "https://aisas.clemxytech.com";
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -675,7 +676,11 @@ Deno.serve(async (req) => {
       );
       if (!grant) throw new Error("Reconnect the sending email account.");
       const html = emailBodyHtml(message.body, profile);
-      const key = await env("NYLAS_API_KEY");
+      const values = await settings();
+      const key = await grantApiKey(
+        nylasCredentials((name) => Deno.env.get(name) || values[name]),
+        grant,
+      );
       await quota("upwork-send");
       const id = check(
         await db.rpc("aisas_upwork_reserve_application", {

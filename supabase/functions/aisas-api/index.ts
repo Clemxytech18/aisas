@@ -16,6 +16,8 @@ import {
 } from "../../../src/ideal-profile.ts";
 import { mailboxConnectUrl } from "../../../src/mailbox.ts";
 import { RuntimeConfig } from "./runtime-config.ts";
+import { handleMailboxCallback } from "./mailbox-callback.ts";
+import { nylasAuthConfig } from "../../../src/nylas-server.ts";
 const runtimeConfig = new RuntimeConfig((key) => Deno.env.get(key));
 const env = (key: string) => runtimeConfig.get(key);
 const admin = () =>
@@ -48,10 +50,6 @@ async function provider(url: string, init: RequestInit = {}) {
   return r.json();
 }
 const nylasBase = "https://api.us.nylas.com";
-const nylasHeaders = () => ({
-  Authorization: `Bearer ${env("NYLAS_API_KEY")}`,
-  "Content-Type": "application/json",
-});
 function safeUrl(v: string) {
   try {
     const u = new URL(v);
@@ -73,53 +71,13 @@ Deno.serve(async (req) => {
         );
       return result.data || {};
     });
-    if (
-      req.method === "GET" &&
-      (url.searchParams.has("error") || url.searchParams.has("error_type"))
-    ) {
-      const state = url.searchParams.get("state");
-      if (state) await db.rpc("aisas_consume_oauth", { p_state: state });
-      const redirect = new URL(env("APP_ORIGIN"));
-      redirect.searchParams.set("mailbox_error", "connection_failed");
-      return Response.redirect(redirect.href, 303);
-    }
-    if (req.method === "GET" && url.searchParams.has("code")) {
-      const state = url.searchParams.get("state") || "";
-      const { data: owner, error } = await db.rpc("aisas_consume_oauth", {
-        p_state: state,
-      });
-      if (error || !owner)
-        return json(
-          {
-            error:
-              "This connection link expired. Start again from Email accounts.",
-          },
-          400,
-        );
-      const token = await provider(`${nylasBase}/v3/connect/token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_id: env("NYLAS_CLIENT_ID"),
-          client_secret: env("NYLAS_CLIENT_SECRET"),
-          redirect_uri: env("NYLAS_REDIRECT_URI"),
-          grant_type: "authorization_code",
-          code: url.searchParams.get("code"),
-        }),
-      });
-      if (!token.grant_id || !token.email)
-        throw new Error("Email provider did not return a usable mailbox.");
-      must(
-        await db.rpc("aisas_connect_mailbox", {
-          p_owner: owner,
-          p_email: token.email,
-          p_provider: token.provider || "imap",
-          p_grant: token.grant_id,
-        }),
+    if (req.method === "GET") {
+      const callback = await handleMailboxCallback(
+        url,
+        db,
+        (key) => runtimeConfig.optional(key) || "",
       );
-      const redirect = new URL(env("APP_ORIGIN"));
-      redirect.searchParams.set("mailbox_connected", "1");
-      return Response.redirect(redirect.href, 303);
+      if (callback) return callback;
     }
     if (req.method !== "POST")
       return json({ error: "Method not allowed" }, 405);
@@ -322,15 +280,34 @@ Deno.serve(async (req) => {
     if (body.action === "connect-mailbox") {
       if (!["google", "microsoft", "yahoo", "imap"].includes(body.provider))
         return json({ error: "Choose a supported provider." }, 400);
-      env("NYLAS_API_KEY");
-      env("NYLAS_CLIENT_SECRET");
-      const state = crypto.randomUUID();
+      const auth = nylasAuthConfig((key) => runtimeConfig.optional(key));
+      if (auth.production) {
+        const connectors = await provider(`${nylasBase}/v3/connectors`, {
+          headers: { Authorization: `Bearer ${auth.key}` },
+          redirect: "error",
+        });
+        if (
+          !Array.isArray(connectors.data) ||
+          !connectors.data.some(
+            (connector: { provider?: string }) =>
+              connector.provider === body.provider,
+          )
+        )
+          return json(
+            {
+              error:
+                "This email provider is not configured in the production email service. Ask your AISAS administrator to complete its Nylas connector setup.",
+            },
+            400,
+          );
+      }
+      const state = `${auth.production ? "production:" : ""}${crypto.randomUUID()}`;
       must(
         await db.rpc("aisas_store_oauth", { p_state: state, p_owner: user.id }),
       );
       const url = mailboxConnectUrl({
         baseUrl: nylasBase,
-        clientId: env("NYLAS_CLIENT_ID"),
+        clientId: auth.clientId,
         redirectUri: env("NYLAS_REDIRECT_URI"),
         state,
         provider: body.provider,
@@ -374,9 +351,21 @@ Deno.serve(async (req) => {
       const eligible = leads.filter(
         (l) => l.email && !["replied", "unsubscribed"].includes(l.status),
       );
-      const auditList = must(await db.from("audit_lists").select("id,status").eq("id", c.list_id).eq("owner_id", user.id).maybeSingle()).data;
-      if ((c.list_source === "audited") !== !!auditList || (auditList && auditList.status !== "audited"))
-        throw new Error("Choose the correct list type and finish auditing the selected list before launch.");
+      const auditList = must(
+        await db
+          .from("audit_lists")
+          .select("id,status")
+          .eq("id", c.list_id)
+          .eq("owner_id", user.id)
+          .maybeSingle(),
+      ).data;
+      if (
+        (c.list_source === "audited") !== !!auditList ||
+        (auditList && auditList.status !== "audited")
+      )
+        throw new Error(
+          "Choose the correct list type and finish auditing the selected list before launch.",
+        );
       if (!eligible.length)
         throw new Error("This list has no eligible email contacts.");
       must(

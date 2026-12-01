@@ -55,6 +55,7 @@ import Svg, {
   Stop,
 } from "react-native-svg";
 import { Session } from "@supabase/supabase-js";
+import { mailboxConnectionError } from "./src/mailbox";
 import { supabase, api, pendingRecoveryUser, clearPendingRecovery, initialAuthHref } from "./src/supabase";
 import { loadWorkspace, loadCampaignAnalytics, persistRow, saveCampaign, saveDemo } from "./src/store";
 import {
@@ -393,9 +394,7 @@ export default function App(): React.ReactElement {
         u.searchParams.delete("upwork_connected");u.searchParams.delete("upwork_error");u.searchParams.set("view","workspace");window.history.replaceState({},"",u.pathname+u.search);
       }
       if (u.searchParams.has("mailbox_error")) {
-        setError(
-          "Mailbox setup was not completed. Check your email provider settings and try connecting again.",
-        );
+        setError(mailboxConnectionError(u.searchParams.get("mailbox_error")));
         setPage("Email accounts");
         window.history.replaceState({}, "", window.location.pathname);
       }

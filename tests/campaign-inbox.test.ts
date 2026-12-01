@@ -263,3 +263,32 @@ test("conversation sync only persists matching messages and never sends or appro
     "Hello & thanks!\nCan you share details?",
   );
 });
+
+test("manual inbox replies use the original mailbox's application key without retrying rejected sends", async () => {
+  const { db, calls } = mockDb();
+  let sends = 0;
+  const result = await sendInboxReply(
+    db,
+    async (grant) => {
+      assert.equal(grant, "grant");
+      assert.equal(
+        calls.some((call) => call.name === "aisas_begin_inbox_reply"),
+        false,
+      );
+      return "owning-app-key";
+    },
+    "owner",
+    c,
+    { request_id: "request", message_id: "inbound", body: "Reviewed answer" },
+    async (_url, init) => {
+      sends++;
+      assert.equal(
+        new Headers(init?.headers).get("Authorization"),
+        "Bearer owning-app-key",
+      );
+      return new Response(null, { status: 403 });
+    },
+  );
+  assert.equal(sends, 1);
+  assert.equal(result.request.state, "failed");
+});

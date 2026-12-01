@@ -357,3 +357,52 @@ test("standard mailbox events correlate replies by thread and sender without pai
   assert.deepEqual(incoming.message_ids, []);
   assert.equal(incoming.label, "");
 });
+
+test("delivery resolves the owning application before preparing a send and never retries a rejected send with another key", async () => {
+  const { db, rpcCalls } = fixture();
+  let sends = 0;
+  const result = await dispatchCampaignBatch(
+    db,
+    async (grant) => {
+      assert.equal(grant, "grant");
+      assert.equal(
+        rpcCalls.some((call) => call.name === "aisas_begin_campaign_send"),
+        false,
+      );
+      return "owning-app-key";
+    },
+    {
+      fetcher: async (_url, init) => {
+        sends++;
+        assert.equal(
+          new Headers(init?.headers).get("Authorization"),
+          "Bearer owning-app-key",
+        );
+        return new Response(null, { status: 403 });
+      },
+    },
+  );
+  assert.equal(sends, 1);
+  assert.equal(result.failed, 1);
+});
+
+test("unresolved credentials prevent submission and do not create an uncertain send", async () => {
+  const { db, rpcCalls } = fixture();
+  const result = await dispatchCampaignBatch(
+    db,
+    async () => {
+      throw new Error("unavailable");
+    },
+    {
+      fetcher: async () => {
+        assert.fail("must not send");
+      },
+    },
+  );
+  assert.equal(result.failed, 1);
+  assert.equal(result.uncertain, 0);
+  assert.equal(
+    rpcCalls.some((call) => call.name === "aisas_begin_campaign_send"),
+    false,
+  );
+});

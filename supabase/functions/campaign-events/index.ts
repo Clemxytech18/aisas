@@ -1,13 +1,15 @@
+import { nylasCredentials } from "../../../src/nylas-server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import {
   normalizeNylasEvent,
   recordTrackedOpen,
-  verifyNylasSignature,
+  verifyNylasWebhook,
 } from "../../../src/campaign-delivery.ts";
 import { captureInboxEvent } from "../../../src/campaign-inbox-service.ts";
 import { RuntimeConfig } from "../aisas-api/runtime-config.ts";
-const inboxConfig = new RuntimeConfig(k => Deno.env.get(k));
+const inboxConfig = new RuntimeConfig((k) => Deno.env.get(k));
 let cachedSecret = "",
+  productionSecret = "",
   expires = 0;
 Deno.serve(async (req) => {
   const url = new URL(req.url);
@@ -65,13 +67,20 @@ Deno.serve(async (req) => {
       const r = await db.rpc("aisas_email_webhook_secret");
       if (r.error) throw new Error("configuration");
       cachedSecret = Deno.env.get("NYLAS_WEBHOOK_SECRET") || r.data || "";
+      await inboxConfig.load(async () => {
+        const config = await db.rpc("aisas_runtime_config");
+        if (config.error) throw new Error("configuration");
+        return config.data || {};
+      });
+      productionSecret =
+        inboxConfig.optional("NYLAS_PRODUCTION_WEBHOOK_SECRET") || "";
       expires = Date.now() + 60000;
     }
     if (
-      !(await verifyNylasSignature(
+      !(await verifyNylasWebhook(
         raw,
         req.headers.get("x-nylas-signature") || "",
-        cachedSecret,
+        [cachedSecret, productionSecret],
       ))
     )
       return new Response("Invalid signature", { status: 401 });
@@ -103,8 +112,16 @@ Deno.serve(async (req) => {
           if (r.error) throw new Error("configuration");
           return r.data || {};
         });
-        await captureInboxEvent(db, payload, inboxConfig.get("NYLAS_API_KEY"));
-      } catch { console.warn("Conversation content will sync on the next inbox refresh"); }
+        await captureInboxEvent(
+          db,
+          payload,
+          nylasCredentials((key) => inboxConfig.optional(key)),
+        );
+      } catch {
+        console.warn(
+          "Conversation content will sync on the next inbox refresh",
+        );
+      }
     }
     return Response.json({ accepted: true });
   } catch {

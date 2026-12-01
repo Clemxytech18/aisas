@@ -163,3 +163,29 @@ test("a failed final save reports a retry rather than success", async () => {
     /Retry disconnect/,
   );
 });
+
+test("provider revocation resolves the original grant application after local sending has stopped", async () => {
+  const f = fixture();
+  let deletes = 0;
+  await disconnectOwnMailbox(
+    f.db,
+    "owner",
+    request,
+    async (grant, allowMissing) => {
+      assert.equal(grant, "owned/grant");
+      assert.equal(allowMissing, true);
+      assert.equal(f.calls[0].name, "aisas_begin_mailbox_disconnect");
+      return "owning-app-key";
+    },
+    async (_url, init) => {
+      deletes++;
+      assert.equal(
+        new Headers(init?.headers).get("Authorization"),
+        "Bearer owning-app-key",
+      );
+      return new Response(null, { status: 200 });
+    },
+  );
+  assert.equal(deletes, 1);
+  assert.equal(f.calls[1].name, "aisas_finish_mailbox_disconnect");
+});

@@ -1,3 +1,4 @@
+import { nylasCredentials } from "../../../src/nylas-server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { dispatchCampaignBatch } from "../../../src/campaign-delivery.ts";
 import { syncInboxBatch } from "../../../src/campaign-inbox-service.ts";
@@ -33,7 +34,7 @@ Deno.serve(async (req) => {
       return new Response("Invalid campaign", { status: 400 });
     const result = await dispatchCampaignBatch(
       db,
-      config.get("NYLAS_API_KEY"),
+      nylasCredentials((key) => config.optional(key)),
       {
         campaignId: body.campaign_id || undefined,
         limit: Number(body.limit) || 5,
@@ -43,8 +44,16 @@ Deno.serve(async (req) => {
     );
     // Keep reading replies after all four sequence messages have been delivered.
     // Inbox failures must not turn a successful send into a retriable delivery failure.
-    try { await syncInboxBatch(db, config.get("NYLAS_API_KEY"), undefined, body.campaign_id || undefined); }
-    catch { console.warn("Campaign inbox sync deferred to next worker run"); }
+    try {
+      await syncInboxBatch(
+        db,
+        nylasCredentials((key) => config.optional(key)),
+        undefined,
+        body.campaign_id || undefined,
+      );
+    } catch {
+      console.warn("Campaign inbox sync deferred to next worker run");
+    }
     console.info(JSON.stringify({ event: "campaign_dispatch", ...result }));
     return Response.json(result);
   } catch {

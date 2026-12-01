@@ -1,3 +1,4 @@
+import { nylasCredentials } from "../../../src/nylas-server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { RuntimeConfig } from "../aisas-api/runtime-config.ts";
 import {
@@ -139,7 +140,7 @@ Deno.serve(async (req) => {
       return json(
         await syncInboxBatch(
           db,
-          config.get("NYLAS_API_KEY"),
+          nylasCredentials((key) => config.optional(key)),
           user.id,
           campaign,
         ),
@@ -163,7 +164,11 @@ Deno.serve(async (req) => {
       if (b.sync !== false) {
         await quota("sync");
         await settings();
-        sync = await syncInboxConversation(db, config.get("NYLAS_API_KEY"), c);
+        sync = await syncInboxConversation(
+          db,
+          nylasCredentials((key) => config.optional(key)),
+          c,
+        );
       }
       let q = db
         .from("campaign_inbox_messages")
@@ -237,12 +242,10 @@ Deno.serve(async (req) => {
               subject: parent.subject,
               body: parent.body_text.slice(0, 12000),
             },
-            history: history
-              .reverse()
-              .map((m: any) => ({
-                ...m,
-                body_text: m.body_text.slice(0, 3000),
-              })),
+            history: history.reverse().map((m: any) => ({
+              ...m,
+              body_text: m.body_text.slice(0, 3000),
+            })),
             profile,
             company: c.company,
             sender_name: campaign.sender_name,
@@ -267,11 +270,17 @@ Deno.serve(async (req) => {
       await quota("send");
       await settings();
       return json(
-        await sendInboxReply(db, config.get("NYLAS_API_KEY"), user.id, c, {
-          request_id: b.request_id,
-          message_id: b.message_id,
-          body: b.body,
-        }),
+        await sendInboxReply(
+          db,
+          nylasCredentials((key) => config.optional(key)),
+          user.id,
+          c,
+          {
+            request_id: b.request_id,
+            message_id: b.message_id,
+            body: b.body,
+          },
+        ),
       );
     }
     return json({ error: "Unknown inbox action" }, 400);
